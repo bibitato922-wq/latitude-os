@@ -1,0 +1,14 @@
+[
+  {
+    "version": "1.1.0",
+    "codename": "Aurora",
+    "notes": "• Added system monitor (htop) and neofetch\n• System stability improvements",
+    "packages": ["htop", "neofetch"]
+  },
+  {
+    "version": "1.2.0",
+    "codename": "Stratos",
+    "notes": "• Added VLC Media Player and Geany Code Editor",
+    "packages": ["vlc", "geany"]
+  }
+]
