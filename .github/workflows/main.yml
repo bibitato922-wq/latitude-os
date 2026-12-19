@@ -1,0 +1,83 @@
+name: Build Latitude OS ISO
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+      options: --privileged
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install live-build dependencies
+        run: |
+          apt-get update
+          apt-get install -y live-build debootstrap xorriso squashfs-tools
+
+      - name: Configure and build Latitude OS ISO
+        run: |
+          mkdir -p latitude-os-build
+          cd latitude-os-build
+
+          lb config \
+            --distribution bookworm \
+            --archive-areas "main contrib non-free-firmware" \
+            --architectures amd64 \
+            --debian-installer live \
+            --iso-application "Latitude OS" \
+            --iso-volume "LATITUDE_OS" \
+            --bootappend-live "boot=live components quiet splash hostname=latitude"
+
+          mkdir -p config/package-lists
+          cat << 'EOF' > config/package-lists/latitude.list.chroot
+          xfce4
+          xfce4-goodies
+          lightdm
+          network-manager-gnome
+          firefox-esr
+          python3
+          python3-tk
+          curl
+          git
+          EOF
+
+          mkdir -p config/includes.chroot/etc
+          mkdir -p config/includes.chroot/usr/local/bin
+          mkdir -p config/includes.chroot/usr/share/applications
+
+          cat << 'EOF' > config/includes.chroot/etc/latitude-release
+          VERSION=1.0.0
+          CODENAME=Horizon
+          EOF
+
+          cp ../latitude-updater.py config/includes.chroot/usr/local/bin/latitude-updater
+          chmod +x config/includes.chroot/usr/local/bin/latitude-updater
+
+          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-updater.desktop
+          [Desktop Entry]
+          Name=Latitude Updater
+          Comment=Check for and install Latitude OS updates
+          Exec=/usr/local/bin/latitude-updater
+          Icon=system-software-update
+          Terminal=false
+          Type=Application
+          Categories=System;Settings;
+          EOF
+
+          lb build
+          mv live-image-amd64.hybrid.iso ../latitude-os.iso
+
+      - name: Publish ISO to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-build-${{ github.run_number }}
+          name: Latitude OS v1.0.0 (Build ${{ github.run_number }})
+          files: latitude-os.iso
