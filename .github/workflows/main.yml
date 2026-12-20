@@ -20,82 +20,155 @@ jobs:
       - name: Install live-build and image tools
         run: |
           apt-get update
-          apt-get install -y live-build debootstrap xorriso squashfs-tools librsvg2-bin imagemagick
+          apt-get install -y live-build debootstrap xorriso squashfs-tools librsvg2-bin imagemagick syslinux-common
 
-      - name: Configure and build Latitude OS ISO
+      - name: Configure and build Latitude OS v2.0 ISO
         run: |
           mkdir -p latitude-os-build
           cd latitude-os-build
 
+          # High-ratio XZ SquashFS compression to keep the ISO fast to download and under 2 GiB
+          export MKSQUASHFS_OPTIONS="-comp xz -b 1M"
+
           lb config \
             --distribution bookworm \
-            --archive-areas "main contrib non-free-firmware" \
+            --archive-areas "main contrib non-free non-free-firmware" \
             --architectures amd64 \
-            --debian-installer live \
-            --iso-application "Latitude OS" \
-            --iso-volume "LATITUDE_OS" \
-            --bootappend-live "boot=live components quiet splash hostname=latitude"
+            --binary-images iso-hybrid \
+            --bootloaders "syslinux,grub-efi" \
+            --uefi-secure-boot auto \
+            --debian-installer none \
+            --iso-application "Latitude OS 2.0 Apex" \
+            --iso-volume "LATITUDE_OS_2" \
+            --bootappend-live "boot=live components quiet splash hostname=latitude locales=en_US.UTF-8" \
+            --bootappend-live-failsafe "boot=live components memtest noapic noapm nodma nomce nolapic nosmp nosplash vga=normal"
 
-          # 1. Full GUI + Boot Splash + Built-in Tools
+          # 1. Lean KDE Plasma Desktop + Modern Apps + Hardware Drivers + Defensive Security
           mkdir -p config/package-lists
           cat << 'EOF' > config/package-lists/latitude.list.chroot
+          # Core Graphics, Audio & Hardware Firmware
           xorg
           dbus-x11
-          xfce4
-          xfce4-goodies
-          lightdm
-          lightdm-gtk-greeter
+          pipewire-audio
+          mesa-utils
+          firmware-linux-free
+          firmware-misc-nonfree
+          firmware-iwlwifi
+          firmware-realtek
+
+          # Modern KDE Plasma Desktop & Themes
+          kde-plasma-desktop
+          sddm
+          sddm-theme-breeze
+          breeze-gtk-theme
+          kde-config-gtk-style
+          papirus-icon-theme
+          plasma-nm
+          plasma-pa
+          plasma-discover
+          plasma-discover-backend-flatpak
+          plasma-systemmonitor
+          flatpak
+          kwin-addons
           plymouth
           plymouth-themes
-          policykit-1-gnome
-          network-manager-gnome
-          arc-theme
-          papirus-icon-theme
-          plank
+
+          # Built-in Productivity & Media Applications
+          dolphin
+          konsole
+          kate
+          spectacle
+          vokoscreen-ng
           firefox-esr
           vlc
-          geany
           gparted
-          synaptic
-          htop
-          neofetch
-          gnome-calculator
-          mousepad
+          timeshift
+          ark
           p7zip-full
           unzip
           zip
-          net-tools
-          wget
+
+          # Graphical OS Installer (Calamares)
+          calamares
+          calamares-settings-debian
+
+          # Performance & System Utilities
+          zram-tools
+          htop
+          neofetch
           curl
+          wget
           git
           python3
           python3-tk
           sudo
+
+          # Defensive Security, Privacy & Authorized Local Auditing
+          ufw
+          gufw
+          apparmor
+          apparmor-utils
+          fail2ban
+          lynis
+          rkhunter
+          clamav
+          clamtk
+          wireshark
+          tcpdump
+          sleuthkit
+          libimage-exiftool-perl
+          net-tools
           EOF
 
-          # 2. Directories for branding, Updater, theme, and Plymouth boot screen
-          mkdir -p config/includes.chroot/etc
+          # 2. Directory Structure
+          mkdir -p config/includes.chroot/etc/default
+          mkdir -p config/includes.chroot/etc/sysctl.d
+          mkdir -p config/includes.chroot/etc/systemd/system.conf.d
+          mkdir -p config/includes.chroot/etc/sddm.conf.d
           mkdir -p config/includes.chroot/usr/local/bin
           mkdir -p config/includes.chroot/usr/share/applications
           mkdir -p config/includes.chroot/usr/share/backgrounds/latitude
           mkdir -p config/includes.chroot/usr/share/plymouth/themes/latitude-husky
-          mkdir -p config/includes.chroot/etc/xdg/autostart
           mkdir -p config/includes.chroot/etc/skel/Desktop
-          mkdir -p config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
+          mkdir -p config/includes.chroot/etc/skel/.config
 
+          # 3. OS Branding & Release Metadata
           cat << 'EOF' > config/includes.chroot/etc/latitude-release
-          VERSION=1.0.0
-          CODENAME=Horizon
+          VERSION=2.0.0
+          CODENAME=Apex
           EOF
 
-          # 3. Latitude Updater app & Desktop shortcut
+          # 4. Performance Tuning (ZRAM, Swappiness, Fast Shutdown)
+          cat << 'EOF' > config/includes.chroot/etc/default/zramswap
+          ALGO=lz4
+          PERCENT=50
+          PRIORITY=100
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/sysctl.d/99-latitude-performance.conf
+          vm.swappiness=10
+          vm.vfs_cache_pressure=50
+          kernel.kptr_restrict=1
+          net.ipv4.conf.all.rp_filter=1
+          net.ipv4.tcp_syncookies=1
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/systemd/system.conf.d/latitude-fast-stop.conf
+          [Manager]
+          DefaultTimeoutStopSec=10s
+          EOF
+
+          # 5. Latitude Updater & Security Center Apps + Desktop Shortcuts
           cp ../latitude-updater.py config/includes.chroot/usr/local/bin/latitude-updater
           chmod +x config/includes.chroot/usr/local/bin/latitude-updater
+
+          cp ../latitude-security-center.py config/includes.chroot/usr/local/bin/latitude-security-center
+          chmod +x config/includes.chroot/usr/local/bin/latitude-security-center
 
           cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-updater.desktop
           [Desktop Entry]
           Name=Latitude Updater
-          Comment=Check for and install Latitude OS updates
+          Comment=Check for and install Latitude OS rollouts and security patches
           Exec=/usr/local/bin/latitude-updater
           Icon=system-software-update
           Terminal=false
@@ -103,20 +176,24 @@ jobs:
           Categories=System;Settings;
           EOF
 
-          cp config/includes.chroot/usr/share/applications/latitude-updater.desktop \
-             config/includes.chroot/etc/skel/Desktop/latitude-updater.desktop
-          chmod +x config/includes.chroot/etc/skel/Desktop/latitude-updater.desktop
-
-          # 4. Auto-start Plank bottom dock
-          cat << 'EOF' > config/includes.chroot/etc/xdg/autostart/plank.desktop
+          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-security-center.desktop
           [Desktop Entry]
+          Name=Latitude Security Center
+          Comment=Firewall, privacy controls, and authorized local security auditing
+          Exec=/usr/local/bin/latitude-security-center
+          Icon=security-high
+          Terminal=false
           Type=Application
-          Name=Plank
-          Exec=plank
-          OnlyShowIn=XFCE;
+          Categories=System;Security;Settings;
           EOF
 
-          # 5. Siberian Husky Plymouth Boot Screen
+          cp config/includes.chroot/usr/share/applications/latitude-updater.desktop \
+             config/includes.chroot/etc/skel/Desktop/latitude-updater.desktop
+          cp config/includes.chroot/usr/share/applications/latitude-security-center.desktop \
+             config/includes.chroot/etc/skel/Desktop/latitude-security-center.desktop
+          chmod +x config/includes.chroot/etc/skel/Desktop/*.desktop
+
+          # 6. Siberian Husky Plymouth Boot Screen
           if [ -f "../husky.png" ]; then
             convert ../husky.png -resize 420x420 config/includes.chroot/usr/share/plymouth/themes/latitude-husky/husky.png
           else
@@ -137,7 +214,7 @@ jobs:
             <polygon points="228,245 252,245 240,260" fill="#0f172a"/>
             <path d="M240,260 L240,270 M228,272 Q240,278 252,272" stroke="#334155" stroke-width="3" fill="none"/>
             <text x="240" y="405" text-anchor="middle" fill="#f8fafc" font-family="Sans" font-size="34" font-weight="bold" letter-spacing="8">LATITUDE OS</text>
-            <text x="240" y="438" text-anchor="middle" fill="#38bdf8" font-family="Sans" font-size="16" letter-spacing="4">STARTING SYSTEM...</text>
+            <text x="240" y="438" text-anchor="middle" fill="#38bdf8" font-family="Sans" font-size="16" letter-spacing="4">APEX v2.0</text>
           </svg>
           EOF
             rsvg-convert -w 480 -h 480 husky-boot.svg -o config/includes.chroot/usr/share/plymouth/themes/latitude-husky/husky.png
@@ -172,85 +249,103 @@ jobs:
           Plymouth.SetRefreshFunction(refresh_callback);
           EOF
 
-          # 6. Custom Latitude OS Desktop Wallpaper
-          cat << 'EOF' > config/includes.chroot/usr/share/backgrounds/latitude/wallpaper.svg
+          # 7. Custom Latitude OS 2.0 Wallpaper (PNG for full Plasma/SDDM compatibility)
+          cat << 'EOF' > wallpaper.svg
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
             <defs>
               <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#0b1120"/>
-                <stop offset="50%" stop-color="#172554"/>
-                <stop offset="100%" stop-color="#0f172a"/>
+                <stop offset="0%" stop-color="#020617"/>
+                <stop offset="50%" stop-color="#0f172a"/>
+                <stop offset="100%" stop-color="#172554"/>
               </linearGradient>
-              <radialGradient id="glow" cx="50%" cy="45%" r="45%">
-                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
-                <stop offset="100%" stop-color="#0b1120" stop-opacity="0"/>
+              <radialGradient id="glow" cx="50%" cy="46%" r="48%">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
+                <stop offset="100%" stop-color="#020617" stop-opacity="0"/>
               </radialGradient>
             </defs>
             <rect width="1920" height="1080" fill="url(#bg)"/>
             <rect width="1920" height="1080" fill="url(#glow)"/>
-            <circle cx="960" cy="480" r="140" fill="none" stroke="#38bdf8" stroke-width="3" opacity="0.5"/>
-            <line x1="760" y1="480" x2="1160" y2="480" stroke="#38bdf8" stroke-width="2" opacity="0.4"/>
-            <text x="960" y="690" text-anchor="middle" fill="#e2e8f0" font-family="Sans" font-size="44" font-weight="bold" letter-spacing="14" opacity="0.85">LATITUDE OS</text>
+            <circle cx="960" cy="480" r="170" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.45"/>
+            <circle cx="960" cy="480" r="230" fill="none" stroke="#818cf8" stroke-width="1.5" opacity="0.25"/>
+            <line x1="720" y1="480" x2="1200" y2="480" stroke="#38bdf8" stroke-width="1.5" opacity="0.35"/>
+            <text x="960" y="740" text-anchor="middle" fill="#f8fafc" font-family="Sans" font-size="42" font-weight="bold" letter-spacing="16" opacity="0.88">LATITUDE OS</text>
           </svg>
           EOF
+          rsvg-convert -w 1920 -h 1080 wallpaper.svg -o config/includes.chroot/usr/share/backgrounds/latitude/wallpaper.png
 
-          # 7. Pre-configure XFCE dark theme, icons, and wallpaper
-          cat << 'EOF' > config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
-          <?xml version="1.0" encoding="UTF-8"?>
-          <channel name="xsettings" version="1.0">
-            <property name="Net" type="empty">
-              <property name="ThemeName" type="string" value="Arc-Dark"/>
-              <property name="IconThemeName" type="string" value="Papirus-Dark"/>
-            </property>
-          </channel>
+          # 8. Pre-configure SDDM & KDE Plasma (Breeze Dark, Papirus-Dark, Smooth Animations)
+          cat << 'EOF' > config/includes.chroot/etc/sddm.conf.d/latitude.conf
+          [Theme]
+          Current=breeze
           EOF
 
-          cat << 'EOF' > config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
-          <?xml version="1.0" encoding="UTF-8"?>
-          <channel name="xfwm4" version="1.0">
-            <property name="general" type="empty">
-              <property name="theme" type="string" value="Arc-Dark"/>
-            </property>
-          </channel>
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/kdeglobals
+          [General]
+          ColorScheme=BreezeDark
+          Name=Breeze Dark
+
+          [Icons]
+          Theme=Papirus-Dark
+
+          [KDE]
+          LookAndFeelPackage=org.kde.breezedark.desktop
+          SingleClick=false
           EOF
 
-          cat << 'EOF' > config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
-          <?xml version="1.0" encoding="UTF-8"?>
-          <channel name="xfce4-desktop" version="1.0">
-            <property name="backdrop" type="empty">
-              <property name="screen0" type="empty">
-                <property name="monitor0" type="empty">
-                  <property name="workspace0" type="empty">
-                    <property name="last-image" type="string" value="/usr/share/backgrounds/latitude/wallpaper.svg"/>
-                  </property>
-                </property>
-                <property name="monitorVirtual-1" type="empty">
-                  <property name="workspace0" type="empty">
-                    <property name="last-image" type="string" value="/usr/share/backgrounds/latitude/wallpaper.svg"/>
-                  </property>
-                </property>
-              </property>
-            </property>
-          </channel>
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/kwinrc
+          [Compositing]
+          Enabled=true
+          LatencyPolicy=Medium
+
+          [Desktops]
+          Number=4
+          Rows=1
+
+          [ElectricBorders]
+          TopLeft=Overview
           EOF
 
-          # 8. Enable graphical boot and activate the Siberian Husky Plymouth theme
+          # 9. System Chroot Hook: Enable GUI, Splash, Firewall, ZRAM, Flatpak & Fast Boot
           mkdir -p config/hooks/live
-          cat << 'EOF' > config/hooks/live/0100-enable-gui-and-splash.hook.chroot
+          cat << 'EOF' > config/hooks/live/0100-latitude-setup.hook.chroot
           #!/bin/sh
           set -e
-          systemctl enable lightdm || true
-          systemctl set-default graphical.target || true
-          plymouth-set-default-theme -R latitude-husky || true
-          EOF
-          chmod +x config/hooks/live/0100-enable-gui-and-splash.hook.chroot
 
+          # Display manager & graphical target
+          systemctl enable sddm || true
+          systemctl set-default graphical.target || true
+
+          # Boot splash
+          plymouth-set-default-theme -R latitude-husky || true
+
+          # Security services & safe default firewall
+          systemctl enable ufw || true
+          systemctl enable apparmor || true
+          systemctl enable fail2ban || true
+          ufw default deny incoming || true
+          ufw default allow outgoing || true
+          ufw --force enable || true
+
+          # Performance: ZRAM & disable slow boot network waits
+          systemctl enable zramswap || true
+          systemctl mask NetworkManager-wait-online.service || true
+
+          # Add Flathub repository to Discover Software Center
+          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+
+          # Clean APT caches to keep ISO size lean
+          apt-get clean
+          EOF
+          chmod +x config/hooks/live/0100-latitude-setup.hook.chroot
+
+          # Build ISO
           lb build
-          mv live-image-amd64.hybrid.iso ../latitude-os.iso
+          mv live-image-amd64.hybrid.iso ../latitude-os-2.0.iso
+          ls -lh ../latitude-os-2.0.iso
 
       - name: Publish ISO to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0-build-${{ github.run_number }}
-          name: Latitude OS v1.0.0 (Build ${{ github.run_number }})
-          files: latitude-os.iso
+          tag_name: v2.0.0-build-${{ github.run_number }}
+          name: Latitude OS v2.0 Apex (Build ${{ github.run_number }})
+          files: latitude-os-2.0.iso
