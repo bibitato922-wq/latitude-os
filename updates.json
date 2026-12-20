@@ -2,13 +2,13 @@
   {
     "version": "1.1.0",
     "codename": "Aurora",
-    "notes": "• Added system monitor (htop) and neofetch\n• System stability improvements",
-    "packages": ["htop", "neofetch"]
+    "notes": "• Added GIMP image editor and Audacity audio editor\n• Improved desktop responsiveness\n• Security patches",
+    "packages": ["gimp", "audacity"]
   },
   {
     "version": "1.2.0",
     "codename": "Stratos",
-    "notes": "• Added VLC Media Player and Geany Code Editor",
-    "packages": ["vlc", "geany"]
+    "notes": "• Added LibreOffice suite and OBS Studio\n• Updated system libraries",
+    "packages": ["libreoffice", "obs-studio"]
   }
 ]
