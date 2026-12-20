@@ -1,14 +1,14 @@
 [
   {
-    "version": "1.1.0",
-    "codename": "Aurora",
-    "notes": "• Added GIMP image editor and Audacity audio editor\n• Improved desktop responsiveness\n• Security patches",
+    "version": "2.1.0",
+    "codename": "Glacier",
+    "notes": "• Added GIMP image editor and Audacity audio editor\n• Latest Debian security patches",
     "packages": ["gimp", "audacity"]
   },
   {
-    "version": "1.2.0",
-    "codename": "Stratos",
-    "notes": "• Added LibreOffice suite and OBS Studio\n• Updated system libraries",
-    "packages": ["libreoffice", "obs-studio"]
+    "version": "2.2.0",
+    "codename": "Polaris",
+    "notes": "• Added LibreOffice productivity suite\n• System stability and firmware updates",
+    "packages": ["libreoffice"]
   }
 ]
