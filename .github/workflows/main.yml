@@ -17,17 +17,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install live-build and image tools
+      - name: Install live-build and graphics tools
         run: |
           apt-get update
           apt-get install -y live-build debootstrap xorriso squashfs-tools librsvg2-bin imagemagick syslinux-common
 
-      - name: Configure and build Latitude OS v2.0 ISO
+      - name: Configure and build Latitude OS 3.0 Nova ISO
         run: |
           mkdir -p latitude-os-build
           cd latitude-os-build
 
-          # High-ratio XZ SquashFS compression to keep the ISO fast to download and under 2 GiB
           export MKSQUASHFS_OPTIONS="-comp xz -b 1M"
 
           lb config \
@@ -38,15 +37,14 @@ jobs:
             --bootloaders "syslinux,grub-efi" \
             --uefi-secure-boot auto \
             --debian-installer none \
-            --iso-application "Latitude OS 2.0 Apex" \
-            --iso-volume "LATITUDE_OS_2" \
+            --iso-application "Latitude OS 3.0 Nova" \
+            --iso-volume "LATITUDE_OS_3" \
             --bootappend-live "boot=live components quiet splash hostname=latitude locales=en_US.UTF-8" \
             --bootappend-live-failsafe "boot=live components memtest noapic noapm nodma nomce nolapic nosmp nosplash vga=normal"
 
-          # 1. Lean KDE Plasma Desktop + Modern Apps + Hardware Drivers + Defensive Security
+          # 1. Core OS, KDE Plasma, Audio, Drivers, Installer & Defensive Tools
           mkdir -p config/package-lists
           cat << 'EOF' > config/package-lists/latitude.list.chroot
-          # Core Graphics, Audio & Hardware Firmware
           xorg
           dbus-x11
           pipewire-audio
@@ -55,8 +53,6 @@ jobs:
           firmware-misc-nonfree
           firmware-iwlwifi
           firmware-realtek
-
-          # Modern KDE Plasma Desktop & Themes
           kde-plasma-desktop
           sddm
           sddm-theme-breeze
@@ -68,12 +64,11 @@ jobs:
           plasma-discover
           plasma-discover-backend-flatpak
           plasma-systemmonitor
+          qdbus-qt5
           flatpak
           kwin-addons
           plymouth
           plymouth-themes
-
-          # Built-in Productivity & Media Applications
           dolphin
           konsole
           kate
@@ -87,12 +82,8 @@ jobs:
           p7zip-full
           unzip
           zip
-
-          # Graphical OS Installer (Calamares)
           calamares
           calamares-settings-debian
-
-          # Performance & System Utilities
           zram-tools
           htop
           neofetch
@@ -102,8 +93,6 @@ jobs:
           python3
           python3-tk
           sudo
-
-          # Defensive Security, Privacy & Authorized Local Auditing
           ufw
           gufw
           apparmor
@@ -125,99 +114,177 @@ jobs:
           mkdir -p config/includes.chroot/etc/sysctl.d
           mkdir -p config/includes.chroot/etc/systemd/system.conf.d
           mkdir -p config/includes.chroot/etc/sddm.conf.d
+          mkdir -p config/includes.chroot/etc/xdg/autostart
           mkdir -p config/includes.chroot/usr/local/bin
           mkdir -p config/includes.chroot/usr/share/applications
           mkdir -p config/includes.chroot/usr/share/backgrounds/latitude
+          mkdir -p config/includes.chroot/usr/share/icons/hicolor/scalable/apps
           mkdir -p config/includes.chroot/usr/share/plymouth/themes/latitude-husky
+          mkdir -p config/includes.chroot/usr/share/sddm/themes/breeze
+          mkdir -p config/includes.chroot/usr/share/plasma/look-and-feel/org.latitude.nova/contents/splash
           mkdir -p config/includes.chroot/etc/skel/Desktop
           mkdir -p config/includes.chroot/etc/skel/.config
+          mkdir -p config/includes.chroot/etc/skel/.local/share/konsole
 
-          # 3. OS Branding & Release Metadata
-          cat << 'EOF' > config/includes.chroot/etc/latitude-release
-          VERSION=2.0.0
-          CODENAME=Apex
+          # 3. Custom Brand Logo (Siberian Husky Geometric Emblem SVG)
+          cat << 'EOF' > config/includes.chroot/usr/share/icons/hicolor/scalable/apps/latitude-logo.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+            <defs>
+              <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#0ea5e9"/>
+                <stop offset="100%" stop-color="#6366f1"/>
+              </linearGradient>
+            </defs>
+            <rect width="256" height="256" rx="56" fill="#070c18"/>
+            <rect x="8" y="8" width="240" height="240" rx="48" fill="none" stroke="url(#g)" stroke-width="6"/>
+            <polygon points="74,98 84,38 114,78" fill="#cbd5e1"/>
+            <polygon points="182,98 172,38 142,78" fill="#cbd5e1"/>
+            <polygon points="64,114 90,74 128,70 166,74 192,114 178,166 128,204 78,166" fill="#334155"/>
+            <polygon points="80,126 106,100 128,122 150,100 176,126 168,164 128,198 88,164" fill="#f8fafc"/>
+            <polygon points="128,74 120,114 128,124 136,114" fill="#f8fafc"/>
+            <polygon points="94,126 114,132 104,140" fill="#38bdf8"/>
+            <polygon points="162,126 142,132 152,140" fill="#38bdf8"/>
+            <polygon points="118,166 138,166 128,178" fill="#0f172a"/>
+          </svg>
           EOF
 
-          # 4. Performance Tuning (ZRAM, Swappiness, Fast Shutdown)
-          cat << 'EOF' > config/includes.chroot/etc/default/zramswap
-          ALGO=lz4
-          PERCENT=50
-          PRIORITY=100
+          # 4. Custom Boot Menu (Isolinux BIOS + GRUB UEFI)
+          cp -r /usr/share/live/build/bootloaders config/bootloaders
+          cat << 'EOF' > boot-menu.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
+            <defs>
+              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#030712"/>
+                <stop offset="55%" stop-color="#0f172a"/>
+                <stop offset="100%" stop-color="#1e1b4b"/>
+              </linearGradient>
+              <radialGradient id="glow" cx="78%" cy="35%" r="45%">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35"/>
+                <stop offset="100%" stop-color="#030712" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect width="640" height="480" fill="url(#bg)"/>
+            <rect width="640" height="480" fill="url(#glow)"/>
+            <rect x="0" y="0" width="640" height="54" fill="#070c18" opacity="0.9"/>
+            <line x1="0" y1="54" x2="640" y2="54" stroke="#38bdf8" stroke-width="2" opacity="0.7"/>
+            <text x="24" y="34" fill="#f8fafc" font-family="Sans" font-size="20" font-weight="bold" letter-spacing="4">LATITUDE OS 3.0 NOVA</text>
+            <text x="616" y="34" text-anchor="end" fill="#38bdf8" font-family="Sans" font-size="11" letter-spacing="2">BOOT MANAGER</text>
+            <!-- Husky emblem right side -->
+            <g transform="translate(455,120) scale(0.55)" opacity="0.85">
+              <circle cx="128" cy="128" r="120" fill="#0b1120" stroke="#38bdf8" stroke-width="5"/>
+              <polygon points="74,98 84,38 114,78" fill="#cbd5e1"/>
+              <polygon points="182,98 172,38 142,78" fill="#cbd5e1"/>
+              <polygon points="64,114 90,74 128,70 166,74 192,114 178,166 128,204 78,166" fill="#334155"/>
+              <polygon points="80,126 106,100 128,122 150,100 176,126 168,164 128,198 88,164" fill="#f8fafc"/>
+              <polygon points="94,126 114,132 104,140" fill="#38bdf8"/>
+              <polygon points="162,126 142,132 152,140" fill="#38bdf8"/>
+              <polygon points="118,166 138,166 128,178" fill="#0f172a"/>
+            </g>
+          </svg>
           EOF
+          rsvg-convert -w 640 -h 480 boot-menu.svg -o boot-splash.png
+          find config/bootloaders -name "splash.svg" -delete || true
+          for dir in config/bootloaders/isolinux config/bootloaders/syslinux config/bootloaders/grub-pc config/bootloaders/grub-efi; do
+            if [ -d "$dir" ]; then
+              cp boot-splash.png "$dir/splash.png"
+            fi
+          done
+          find config/bootloaders -type f \( -name "*.cfg" -o -name "*.txt" \) -exec sed -i 's/Debian GNU\/Linux/Latitude OS 3.0 Nova/g; s/Debian/Latitude OS/g' {} + || true
+          find config/bootloaders -name "isolinux.cfg" -exec sed -i 's/^timeout 0/timeout 50/' {} + || true
 
-          cat << 'EOF' > config/includes.chroot/etc/sysctl.d/99-latitude-performance.conf
-          vm.swappiness=10
-          vm.vfs_cache_pressure=50
-          kernel.kptr_restrict=1
-          net.ipv4.conf.all.rp_filter=1
-          net.ipv4.tcp_syncookies=1
+          # 5. Three Custom 1920x1080 Wallpapers (Aurora Dark, Cyber Neon, Arctic Light)
+          cat << 'EOF' > wp-aurora.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+            <defs>
+              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#020617"/>
+                <stop offset="45%" stop-color="#0c1938"/>
+                <stop offset="100%" stop-color="#1e1b4b"/>
+              </linearGradient>
+              <radialGradient id="g1" cx="25%" cy="30%" r="55%">
+                <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.42"/>
+                <stop offset="100%" stop-color="#020617" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="g2" cx="80%" cy="70%" r="50%">
+                <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.35"/>
+                <stop offset="100%" stop-color="#020617" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect width="1920" height="1080" fill="url(#bg)"/>
+            <rect width="1920" height="1080" fill="url(#g1)"/>
+            <rect width="1920" height="1080" fill="url(#g2)"/>
+            <path d="M0,780 Q480,620 960,740 T1920,660 L1920,1080 L0,1080 Z" fill="#070c18" opacity="0.55"/>
+            <path d="M0,860 Q520,740 1040,840 T1920,760 L1920,1080 L0,1080 Z" fill="#020617" opacity="0.72"/>
+            <g transform="translate(832,310)">
+              <circle cx="128" cy="128" r="150" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.45"/>
+              <circle cx="128" cy="128" r="195" fill="none" stroke="#818cf8" stroke-width="1.5" opacity="0.25"/>
+              <polygon points="74,98 84,38 114,78" fill="#cbd5e1" opacity="0.9"/>
+              <polygon points="182,98 172,38 142,78" fill="#cbd5e1" opacity="0.9"/>
+              <polygon points="64,114 90,74 128,70 166,74 192,114 178,166 128,204 78,166" fill="#334155" opacity="0.9"/>
+              <polygon points="80,126 106,100 128,122 150,100 176,126 168,164 128,198 88,164" fill="#f8fafc" opacity="0.95"/>
+              <polygon points="94,126 114,132 104,140" fill="#38bdf8"/>
+              <polygon points="162,126 142,132 152,140" fill="#38bdf8"/>
+              <polygon points="118,166 138,166 128,178" fill="#0f172a"/>
+            </g>
+            <text x="960" y="655" text-anchor="middle" fill="#f8fafc" font-family="Sans" font-size="38" font-weight="bold" letter-spacing="18" opacity="0.9">LATITUDE OS</text>
+            <text x="960" y="692" text-anchor="middle" fill="#38bdf8" font-family="Sans" font-size="14" letter-spacing="8" opacity="0.75">NOVA EDITION</text>
+          </svg>
           EOF
+          rsvg-convert -w 1920 -h 1080 wp-aurora.svg -o config/includes.chroot/usr/share/backgrounds/latitude/wallpaper-aurora.png
 
-          cat << 'EOF' > config/includes.chroot/etc/systemd/system.conf.d/latitude-fast-stop.conf
-          [Manager]
-          DefaultTimeoutStopSec=10s
+          cat << 'EOF' > wp-cyber.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+            <defs>
+              <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#050214"/>
+                <stop offset="55%" stop-color="#1e1042"/>
+                <stop offset="100%" stop-color="#070c18"/>
+              </linearGradient>
+              <linearGradient id="sun" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#a855f7"/>
+              </linearGradient>
+            </defs>
+            <rect width="1920" height="1080" fill="url(#bg)"/>
+            <circle cx="960" cy="490" r="190" fill="url(#sun)" opacity="0.82"/>
+            <rect x="0" y="580" width="1920" height="500" fill="#070c18" opacity="0.92"/>
+            <line x1="0" y1="580" x2="1920" y2="580" stroke="#38bdf8" stroke-width="3"/>
+            <line x1="0" y1="640" x2="1920" y2="640" stroke="#a855f7" stroke-width="1.5" opacity="0.5"/>
+            <line x1="0" y1="730" x2="1920" y2="730" stroke="#a855f7" stroke-width="1.5" opacity="0.4"/>
+            <line x1="0" y1="860" x2="1920" y2="860" stroke="#38bdf8" stroke-width="1.5" opacity="0.3"/>
+            <text x="960" y="700" text-anchor="middle" fill="#f8fafc" font-family="Sans" font-size="36" font-weight="bold" letter-spacing="16" opacity="0.85">LATITUDE CYBER</text>
+          </svg>
           EOF
+          rsvg-convert -w 1920 -h 1080 wp-cyber.svg -o config/includes.chroot/usr/share/backgrounds/latitude/wallpaper-cyber.png
 
-          # 5. Latitude Updater & Security Center Apps + Desktop Shortcuts
-          cp ../latitude-updater.py config/includes.chroot/usr/local/bin/latitude-updater
-          chmod +x config/includes.chroot/usr/local/bin/latitude-updater
-
-          cp ../latitude-security-center.py config/includes.chroot/usr/local/bin/latitude-security-center
-          chmod +x config/includes.chroot/usr/local/bin/latitude-security-center
-
-          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-updater.desktop
-          [Desktop Entry]
-          Name=Latitude Updater
-          Comment=Check for and install Latitude OS rollouts and security patches
-          Exec=/usr/local/bin/latitude-updater
-          Icon=system-software-update
-          Terminal=false
-          Type=Application
-          Categories=System;Settings;
+          cat << 'EOF' > wp-arctic.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+            <defs>
+              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#e0f2fe"/>
+                <stop offset="50%" stop-color="#f8fafc"/>
+                <stop offset="100%" stop-color="#dbeafe"/>
+              </linearGradient>
+            </defs>
+            <rect width="1920" height="1080" fill="url(#bg)"/>
+            <circle cx="960" cy="480" r="220" fill="#38bdf8" opacity="0.14"/>
+            <circle cx="960" cy="480" r="150" fill="none" stroke="#0284c7" stroke-width="2" opacity="0.35"/>
+            <text x="960" y="500" text-anchor="middle" fill="#0f172a" font-family="Sans" font-size="40" font-weight="bold" letter-spacing="18" opacity="0.75">LATITUDE OS</text>
+          </svg>
           EOF
+          rsvg-convert -w 1920 -h 1080 wp-arctic.svg -o config/includes.chroot/usr/share/backgrounds/latitude/wallpaper-arctic.png
 
-          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-security-center.desktop
-          [Desktop Entry]
-          Name=Latitude Security Center
-          Comment=Firewall, privacy controls, and authorized local security auditing
-          Exec=/usr/local/bin/latitude-security-center
-          Icon=security-high
-          Terminal=false
-          Type=Application
-          Categories=System;Security;Settings;
-          EOF
-
-          cp config/includes.chroot/usr/share/applications/latitude-updater.desktop \
-             config/includes.chroot/etc/skel/Desktop/latitude-updater.desktop
-          cp config/includes.chroot/usr/share/applications/latitude-security-center.desktop \
-             config/includes.chroot/etc/skel/Desktop/latitude-security-center.desktop
-          chmod +x config/includes.chroot/etc/skel/Desktop/*.desktop
+          if [ -f "../husky.png" ]; then
+            convert ../husky.png -resize 1920x1080^ -gravity center -extent 1920x1080 \
+              config/includes.chroot/usr/share/backgrounds/latitude/wallpaper-husky-custom.png
+          fi
 
           # 6. Siberian Husky Plymouth Boot Screen
           if [ -f "../husky.png" ]; then
             convert ../husky.png -resize 420x420 config/includes.chroot/usr/share/plymouth/themes/latitude-husky/husky.png
           else
-            cat << 'EOF' > husky-boot.svg
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480">
-            <circle cx="240" cy="200" r="155" fill="#0f172a" stroke="#38bdf8" stroke-width="5"/>
-            <polygon points="155,155 170,70 215,125" fill="#cbd5e1"/>
-            <polygon points="168,142 177,92 204,128" fill="#475569"/>
-            <polygon points="325,155 310,70 265,125" fill="#cbd5e1"/>
-            <polygon points="312,142 303,92 276,128" fill="#475569"/>
-            <polygon points="145,175 180,120 240,115 300,120 335,175 315,245 240,295 165,245" fill="#334155"/>
-            <polygon points="165,190 205,155 240,185 275,155 315,190 302,245 240,290 178,245" fill="#f8fafc"/>
-            <polygon points="240,120 228,175 240,188 252,175" fill="#f8fafc"/>
-            <polygon points="190,192 218,198 205,208" fill="#38bdf8"/>
-            <polygon points="290,192 262,198 275,208" fill="#38bdf8"/>
-            <circle cx="205" cy="200" r="3" fill="#0f172a"/>
-            <circle cx="275" cy="200" r="3" fill="#0f172a"/>
-            <polygon points="228,245 252,245 240,260" fill="#0f172a"/>
-            <path d="M240,260 L240,270 M228,272 Q240,278 252,272" stroke="#334155" stroke-width="3" fill="none"/>
-            <text x="240" y="405" text-anchor="middle" fill="#f8fafc" font-family="Sans" font-size="34" font-weight="bold" letter-spacing="8">LATITUDE OS</text>
-            <text x="240" y="438" text-anchor="middle" fill="#38bdf8" font-family="Sans" font-size="16" letter-spacing="4">APEX v2.0</text>
-          </svg>
-          EOF
-            rsvg-convert -w 480 -h 480 husky-boot.svg -o config/includes.chroot/usr/share/plymouth/themes/latitude-husky/husky.png
+            rsvg-convert -w 360 -h 360 config/includes.chroot/usr/share/icons/hicolor/scalable/apps/latitude-logo.svg \
+              -o config/includes.chroot/usr/share/plymouth/themes/latitude-husky/husky.png
           fi
 
           cat << 'EOF' > config/includes.chroot/usr/share/plymouth/themes/latitude-husky/latitude-husky.plymouth
@@ -232,8 +299,8 @@ jobs:
           EOF
 
           cat << 'EOF' > config/includes.chroot/usr/share/plymouth/themes/latitude-husky/latitude-husky.script
-          Window.SetBackgroundTopColor(0.04, 0.07, 0.13);
-          Window.SetBackgroundBottomColor(0.09, 0.15, 0.33);
+          Window.SetBackgroundTopColor(0.03, 0.05, 0.10);
+          Window.SetBackgroundBottomColor(0.08, 0.12, 0.28);
 
           husky_image = Image("husky.png");
           husky_sprite = Sprite(husky_image);
@@ -243,40 +310,232 @@ jobs:
           progress = 0;
           fun refresh_callback() {
               progress++;
-              opacity = 0.65 + 0.35 * Math.Sin(progress / 18.0);
+              opacity = 0.65 + 0.35 * Math.Sin(progress / 16.0);
               husky_sprite.SetOpacity(opacity);
           }
           Plymouth.SetRefreshFunction(refresh_callback);
           EOF
 
-          # 7. Custom Latitude OS 2.0 Wallpaper (PNG for full Plasma/SDDM compatibility)
-          cat << 'EOF' > wallpaper.svg
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
-            <defs>
-              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#020617"/>
-                <stop offset="50%" stop-color="#0f172a"/>
-                <stop offset="100%" stop-color="#172554"/>
-              </linearGradient>
-              <radialGradient id="glow" cx="50%" cy="46%" r="48%">
-                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32"/>
-                <stop offset="100%" stop-color="#020617" stop-opacity="0"/>
-              </radialGradient>
-            </defs>
-            <rect width="1920" height="1080" fill="url(#bg)"/>
-            <rect width="1920" height="1080" fill="url(#glow)"/>
-            <circle cx="960" cy="480" r="170" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.45"/>
-            <circle cx="960" cy="480" r="230" fill="none" stroke="#818cf8" stroke-width="1.5" opacity="0.25"/>
-            <line x1="720" y1="480" x2="1200" y2="480" stroke="#38bdf8" stroke-width="1.5" opacity="0.35"/>
-            <text x="960" y="740" text-anchor="middle" fill="#f8fafc" font-family="Sans" font-size="42" font-weight="bold" letter-spacing="16" opacity="0.88">LATITUDE OS</text>
-          </svg>
+          # 7. Custom KDE Plasma Post-Login Splash Screen (KSplash)
+          cat << 'EOF' > config/includes.chroot/usr/share/plasma/look-and-feel/org.latitude.nova/metadata.desktop
+          [Desktop Entry]
+          Name=Latitude OS Nova
+          Comment=Latitude OS 3.0 Custom Splash Screen
+          Type=Service
+          X-KDE-ServiceTypes=Plasma/LookAndFeel
+          X-KDE-PluginInfo-Name=org.latitude.nova
           EOF
-          rsvg-convert -w 1920 -h 1080 wallpaper.svg -o config/includes.chroot/usr/share/backgrounds/latitude/wallpaper.png
 
-          # 8. Pre-configure SDDM & KDE Plasma (Breeze Dark, Papirus-Dark, Smooth Animations)
+          cat << 'EOF' > config/includes.chroot/usr/share/plasma/look-and-feel/org.latitude.nova/contents/splash/Splash.qml
+          import QtQuick 2.5
+
+          Rectangle {
+              id: root
+              color: "#070c18"
+              property int stage
+
+              Image {
+                  id: logo
+                  source: "/usr/share/icons/hicolor/scalable/apps/latitude-logo.svg"
+                  width: 150
+                  height: 150
+                  anchors.centerIn: parent
+                  anchors.verticalCenterOffset: -30
+              }
+
+              Text {
+                  text: "LATITUDE OS 3.0 NOVA"
+                  color: "#f8fafc"
+                  font.pixelSize: 22
+                  font.bold: true
+                  font.letterSpacing: 6
+                  anchors.top: logo.bottom
+                  anchors.topMargin: 24
+                  anchors.horizontalCenter: parent.horizontalCenter
+              }
+
+              Rectangle {
+                  width: 240
+                  height: 5
+                  radius: 3
+                  color: "#1e293b"
+                  anchors.top: logo.bottom
+                  anchors.topMargin: 68
+                  anchors.horizontalCenter: parent.horizontalCenter
+
+                  Rectangle {
+                      height: parent.height
+                      radius: 3
+                      color: "#38bdf8"
+                      width: (parent.width / 6) * Math.min(stage, 6)
+                      Behavior on width { NumberAnimation { duration: 250 } }
+                  }
+              }
+          }
+          EOF
+
+          # 8. Custom Apps, Menu Entries & Desktop Shortcuts
+          cp ../latitude-apps.py config/includes.chroot/usr/local/bin/latitude-apps
+          chmod +x config/includes.chroot/usr/local/bin/latitude-apps
+
+          cp ../latitude-updater.py config/includes.chroot/usr/local/bin/latitude-updater
+          chmod +x config/includes.chroot/usr/local/bin/latitude-updater
+
+          if [ -f "../latitude-security-center.py" ]; then
+            cp ../latitude-security-center.py config/includes.chroot/usr/local/bin/latitude-security-center
+            chmod +x config/includes.chroot/usr/local/bin/latitude-security-center
+          fi
+
+          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-hub.desktop
+          [Desktop Entry]
+          Name=Latitude Control Hub
+          Comment=Theme studio, system telemetry, and Latitude OS launcher
+          Exec=/usr/local/bin/latitude-apps --hub
+          Icon=/usr/share/icons/hicolor/scalable/apps/latitude-logo.svg
+          Terminal=false
+          Type=Application
+          Categories=System;Settings;
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-store.desktop
+          [Desktop Entry]
+          Name=Latitude App Store
+          Comment=One-click curated app store for Latitude OS
+          Exec=/usr/local/bin/latitude-apps --store
+          Icon=system-software-install
+          Terminal=false
+          Type=Application
+          Categories=System;PackageManager;
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-notes.desktop
+          [Desktop Entry]
+          Name=Latitude Notes
+          Comment=Fast dark-mode scratchpad and notes app
+          Exec=/usr/local/bin/latitude-apps --notes
+          Icon=knotes
+          Terminal=false
+          Type=Application
+          Categories=Utility;Office;
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-updater.desktop
+          [Desktop Entry]
+          Name=Latitude Updater
+          Comment=Check for and install Latitude OS rollouts
+          Exec=/usr/local/bin/latitude-updater
+          Icon=system-software-update
+          Terminal=false
+          Type=Application
+          Categories=System;Settings;
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/usr/share/applications/latitude-security-center.desktop
+          [Desktop Entry]
+          Name=Latitude Security Center
+          Comment=Firewall, privacy controls, and local security auditing
+          Exec=/usr/local/bin/latitude-security-center
+          Icon=security-high
+          Terminal=false
+          Type=Application
+          Categories=System;Security;Settings;
+          EOF
+
+          cp config/includes.chroot/usr/share/applications/latitude-hub.desktop config/includes.chroot/etc/skel/Desktop/
+          cp config/includes.chroot/usr/share/applications/latitude-store.desktop config/includes.chroot/etc/skel/Desktop/
+          cp config/includes.chroot/usr/share/applications/latitude-security-center.desktop config/includes.chroot/etc/skel/Desktop/
+          cp config/includes.chroot/usr/share/applications/latitude-updater.desktop config/includes.chroot/etc/skel/Desktop/
+          chmod +x config/includes.chroot/etc/skel/Desktop/*.desktop
+
+          # 9. First-Boot Script (Guarantees Custom Wallpaper, Floating Dock + Top Bar, and Welcome Hub)
+          cat << 'EOF' > config/includes.chroot/usr/local/bin/latitude-firstboot
+          #!/usr/bin/env bash
+          MARKER="$HOME/.config/latitude-v3-initialized"
+          [ -f "$MARKER" ] && exit 0
+
+          QDBUS=$(command -v qdbus-qt5 || command -v qdbus || echo /usr/lib/qt5/bin/qdbus)
+          for i in $(seq 1 30); do
+            if "$QDBUS" org.kde.plasmashell /PlasmaShell >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          plasma-apply-colorscheme BreezeDark >/dev/null 2>&1 || true
+          plasma-apply-wallpaperimage /usr/share/backgrounds/latitude/wallpaper-aurora.png >/dev/null 2>&1 || true
+
+          "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+          panels().forEach(p => p.remove());
+          var topBar = new Panel;
+          topBar.location = "top";
+          topBar.height = 30;
+          var kicker = topBar.addWidget("org.kde.plasma.kickoff");
+          kicker.currentConfigGroup = ["General"];
+          kicker.writeConfig("icon", "/usr/share/icons/hicolor/scalable/apps/latitude-logo.svg");
+          topBar.addWidget("org.kde.plasma.panelspacer");
+          topBar.addWidget("org.kde.plasma.digitalclock");
+          topBar.addWidget("org.kde.plasma.panelspacer");
+          topBar.addWidget("org.kde.plasma.systemtray");
+
+          var dock = new Panel;
+          dock.location = "bottom";
+          dock.height = 54;
+          dock.alignment = "center";
+          dock.minimumLength = 500;
+          dock.maximumLength = 760;
+          try { dock.floating = true; } catch (e) {}
+          var tasks = dock.addWidget("org.kde.plasma.icontasks");
+          tasks.currentConfigGroup = ["General"];
+          tasks.writeConfig("launchers", [
+            "applications:latitude-hub.desktop",
+            "applications:latitude-store.desktop",
+            "applications:latitude-notes.desktop",
+            "applications:firefox-esr.desktop",
+            "applications:org.kde.dolphin.desktop",
+            "applications:org.kde.konsole.desktop",
+            "applications:latitude-security-center.desktop",
+            "applications:latitude-updater.desktop"
+          ]);
+          ' >/dev/null 2>&1 || true
+
+          mkdir -p "$HOME/.config"
+          touch "$MARKER"
+          /usr/local/bin/latitude-apps --hub >/dev/null 2>&1 &
+          EOF
+          chmod +x config/includes.chroot/usr/local/bin/latitude-firstboot
+
+          cat << 'EOF' > config/includes.chroot/etc/xdg/autostart/latitude-firstboot.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=Latitude OS First Boot Setup
+          Exec=/usr/local/bin/latitude-firstboot
+          OnlyShowIn=KDE;
+          EOF
+
+          # 10. SDDM Login Screen, Lock Screen, Konsole Profile & Performance Configs
           cat << 'EOF' > config/includes.chroot/etc/sddm.conf.d/latitude.conf
           [Theme]
           Current=breeze
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/usr/share/sddm/themes/breeze/theme.conf.user
+          [General]
+          background=/usr/share/backgrounds/latitude/wallpaper-aurora.png
+          type=image
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/kscreenlockerrc
+          [Greeter]
+          WallpaperPlugin=org.kde.image
+
+          [Greeter][Wallpaper][org.kde.image][General]
+          Image=file:///usr/share/backgrounds/latitude/wallpaper-aurora.png
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/ksplashrc
+          [KSplash]
+          Engine=KSplashQML
+          Theme=org.latitude.nova
           EOF
 
           cat << 'EOF' > config/includes.chroot/etc/skel/.config/kdeglobals
@@ -305,20 +564,91 @@ jobs:
           TopLeft=Overview
           EOF
 
-          # 9. System Chroot Hook: Enable GUI, Splash, Firewall, ZRAM, Flatpak & Fast Boot
+          cat << 'EOF' > config/includes.chroot/etc/skel/.local/share/konsole/Latitude.colorscheme
+          [Background]
+          Color=7,12,24
+
+          [Foreground]
+          Color=241,245,249
+
+          [General]
+          Description=Latitude Nova Dark
+          Opacity=0.92
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/skel/.local/share/konsole/Latitude.profile
+          [Appearance]
+          ColorScheme=Latitude
+
+          [General]
+          Name=Latitude Nova
+          Parent=FALLBACK/
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/konsolerc
+          [Desktop Entry]
+          DefaultProfile=Latitude.profile
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/skel/.bashrc
+          [ -z "$PS1" ] && return
+          PS1='\[\033[1;36m\]latitude\[\033[0m\]@\[\033[1;34m\]\h\[\033[0m\]:\[\033[1;37m\]\w\[\033[0m\]\$ '
+          echo -e "\033[1;36m  LATITUDE OS 3.0 NOVA\033[0m  |  Type \033[1;37mneofetch\033[0m or \033[1;37mlatitude-apps --hub\033[0m"
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/latitude-release
+          VERSION=3.0.0
+          CODENAME=Nova
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/default/zramswap
+          ALGO=lz4
+          PERCENT=50
+          PRIORITY=100
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/sysctl.d/99-latitude-performance.conf
+          vm.swappiness=10
+          vm.vfs_cache_pressure=50
+          kernel.kptr_restrict=1
+          net.ipv4.conf.all.rp_filter=1
+          net.ipv4.tcp_syncookies=1
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/systemd/system.conf.d/latitude-fast-stop.conf
+          [Manager]
+          DefaultTimeoutStopSec=10s
+          EOF
+
+          # 11. System Chroot Hook: Branding, Default Wallpaper Override, Splash, Security & Speed
           mkdir -p config/hooks/live
-          cat << 'EOF' > config/hooks/live/0100-latitude-setup.hook.chroot
+          cat << 'EOF' > config/hooks/live/0100-latitude-nova.hook.chroot
           #!/bin/sh
           set -e
 
-          # Display manager & graphical target
+          # Rebrand OS identity while preserving full Debian Bookworm package compatibility
+          cat << 'OSREL' > /etc/os-release
+          PRETTY_NAME="Latitude OS 3.0 (Nova)"
+          NAME="Latitude OS"
+          VERSION_ID="3.0"
+          VERSION="3.0 (Nova)"
+          VERSION_CODENAME=bookworm
+          ID=latitude
+          ID_LIKE=debian
+          HOME_URL="https://github.com/bibitato922-wq/latitude-OS"
+          LOGO=latitude-logo
+          OSREL
+
+          # Override Plasma's fallback default wallpaper so Debian's default never loads
+          if [ -f /usr/share/plasma/wallpapers/org.kde.image/contents/config/main.xml ]; then
+            sed -i 's|<default>.*</default>|<default>file:///usr/share/backgrounds/latitude/wallpaper-aurora.png</default>|' \
+              /usr/share/plasma/wallpapers/org.kde.image/contents/config/main.xml || true
+          fi
+
           systemctl enable sddm || true
           systemctl set-default graphical.target || true
-
-          # Boot splash
           plymouth-set-default-theme -R latitude-husky || true
 
-          # Security services & safe default firewall
           systemctl enable ufw || true
           systemctl enable apparmor || true
           systemctl enable fail2ban || true
@@ -326,26 +656,21 @@ jobs:
           ufw default allow outgoing || true
           ufw --force enable || true
 
-          # Performance: ZRAM & disable slow boot network waits
           systemctl enable zramswap || true
           systemctl mask NetworkManager-wait-online.service || true
 
-          # Add Flathub repository to Discover Software Center
           flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
-
-          # Clean APT caches to keep ISO size lean
           apt-get clean
           EOF
-          chmod +x config/hooks/live/0100-latitude-setup.hook.chroot
+          chmod +x config/hooks/live/0100-latitude-nova.hook.chroot
 
-          # Build ISO
           lb build
-          mv live-image-amd64.hybrid.iso ../latitude-os-2.0.iso
-          ls -lh ../latitude-os-2.0.iso
+          mv live-image-amd64.hybrid.iso ../latitude-os-3.0-nova.iso
+          ls -lh ../latitude-os-3.0-nova.iso
 
       - name: Publish ISO to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0-build-${{ github.run_number }}
-          name: Latitude OS v2.0 Apex (Build ${{ github.run_number }})
-          files: latitude-os-2.0.iso
+          tag_name: v3.0.0-build-${{ github.run_number }}
+          name: Latitude OS 3.0 Nova (Build ${{ github.run_number }})
+          files: latitude-os-3.0-nova.iso
