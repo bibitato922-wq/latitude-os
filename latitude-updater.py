@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import subprocess
 import threading
 import tkinter as tk
@@ -12,90 +13,94 @@ RELEASE_FILE = "/etc/latitude-release"
 
 FALLBACK_UPDATES = [
     {
-        "version": "1.1.0",
-        "codename": "Aurora",
-        "notes": "• Added GIMP image editor and Audacity audio editor\n• Improved desktop responsiveness\n• Security patches",
+        "version": "2.1.0",
+        "codename": "Glacier",
+        "notes": "• Added GIMP image editor and Audacity audio editor\n• Latest Debian security patches",
         "packages": ["gimp", "audacity"]
     },
     {
-        "version": "1.2.0",
-        "codename": "Stratos",
-        "notes": "• Added LibreOffice suite and OBS Studio\n• Updated system libraries",
-        "packages": ["libreoffice", "obs-studio"]
+        "version": "2.2.0",
+        "codename": "Polaris",
+        "notes": "• Added LibreOffice productivity suite\n• System stability and firmware updates",
+        "packages": ["libreoffice"]
     }
 ]
 
 
-def get_current_version():
+def get_release_info():
+    ver, code = "2.0.0", "Apex"
     if os.path.exists(RELEASE_FILE):
         with open(RELEASE_FILE, "r") as f:
             for line in f:
                 if line.startswith("VERSION="):
-                    return line.strip().split("=")[1]
-    return "1.0.0"
+                    ver = line.strip().split("=", 1)[1]
+                elif line.startswith("CODENAME="):
+                    code = line.strip().split("=", 1)[1]
+    return ver, code
 
 
 def version_tuple(v):
     return tuple(map(int, v.split(".")))
 
 
+def sanitize_packages(pkgs):
+    return [p for p in pkgs if re.fullmatch(r"[a-z0-9][a-z0-9.+\-]+", p)]
+
+
 class LatitudeUpdater(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Latitude OS Updater")
-        self.geometry("460x360")
-        self.configure(bg="#121826")
+        self.geometry("500x400")
+        self.configure(bg="#0b1120")
         self.resizable(False, False)
 
-        self.current_ver = get_current_version()
+        self.current_ver, self.current_code = get_release_info()
         self.pending_update = None
 
         self.build_ui()
         self.check_updates()
 
     def build_ui(self):
-        tk.Label(
-            self, text="Latitude OS Updater", font=("Sans", 16, "bold"),
-            bg="#121826", fg="#f8fafc"
-        ).pack(pady=(18, 4))
+        header = tk.Frame(self, bg="#0f172a", pady=14, padx=18)
+        header.pack(fill="x")
+        tk.Label(header, text="LATITUDE OS UPDATER", font=("Sans", 15, "bold"),
+                 bg="#0f172a", fg="#f8fafc").pack(anchor="w")
+        self.ver_label = tk.Label(header, text=f"Installed: v{self.current_ver} ({self.current_code})",
+                                  font=("Sans", 9), bg="#0f172a", fg="#94a3b8")
+        self.ver_label.pack(anchor="w")
 
-        self.ver_label = tk.Label(
-            self, text=f"Installed Version: v{self.current_ver}",
-            font=("Sans", 10), bg="#121826", fg="#94a3b8"
-        )
-        self.ver_label.pack()
+        body = tk.Frame(self, bg="#0b1120", padx=18, pady=14)
+        body.pack(fill="both", expand=True)
 
-        self.status_label = tk.Label(
-            self, text="Checking for updates...", font=("Sans", 11, "bold"),
-            bg="#121826", fg="#38bdf8"
-        )
-        self.status_label.pack(pady=(16, 6))
+        self.status_label = tk.Label(body, text="Checking for updates...", font=("Sans", 11, "bold"),
+                                     bg="#0b1120", fg="#38bdf8")
+        self.status_label.pack(anchor="w", pady=(0, 8))
 
-        self.notes_box = tk.Text(
-            self, height=7, width=50, bg="#1e293b", fg="#e2e8f0",
-            relief="flat", font=("Sans", 10), padx=10, pady=8
-        )
-        self.notes_box.pack(pady=6)
+        self.notes_box = tk.Text(body, height=8, bg="#0f172a", fg="#e2e8f0",
+                                 relief="flat", font=("Sans", 10), padx=12, pady=10)
+        self.notes_box.pack(fill="x", pady=(0, 12))
         self.notes_box.config(state="disabled")
 
-        self.progress = ttk.Progressbar(self, mode="indeterminate", length=360)
-        self.progress.pack(pady=10)
+        self.progress = ttk.Progressbar(body, mode="indeterminate", length=460)
+        self.progress.pack(fill="x", pady=(0, 14))
 
-        btn_frame = tk.Frame(self, bg="#121826")
-        btn_frame.pack(pady=6)
+        btn_frame = tk.Frame(body, bg="#0b1120")
+        btn_frame.pack(fill="x")
 
-        self.install_btn = tk.Button(
-            btn_frame, text="Install Update", command=self.start_install,
-            bg="#2563eb", fg="white", font=("Sans", 10, "bold"),
-            relief="flat", padx=16, pady=6, state="disabled"
-        )
-        self.install_btn.pack(side="left", padx=6)
+        self.install_btn = tk.Button(btn_frame, text="Install OS Rollout", command=self.start_install,
+                                     bg="#2563eb", fg="white", font=("Sans", 9, "bold"),
+                                     relief="flat", padx=14, pady=7, state="disabled")
+        self.install_btn.pack(side="left", padx=(0, 8))
 
-        tk.Button(
-            btn_frame, text="Check Again", command=self.check_updates,
-            bg="#334155", fg="white", font=("Sans", 10),
-            relief="flat", padx=14, pady=6
-        ).pack(side="left", padx=6)
+        self.sec_btn = tk.Button(btn_frame, text="Install Security Patches", command=self.start_security_upgrade,
+                                 bg="#16a34a", fg="white", font=("Sans", 9, "bold"),
+                                 relief="flat", padx=14, pady=7)
+        self.sec_btn.pack(side="left", padx=4)
+
+        tk.Button(btn_frame, text="Check Again", command=self.check_updates,
+                  bg="#334155", fg="white", font=("Sans", 9),
+                  relief="flat", padx=12, pady=7).pack(side="right")
 
     def set_notes(self, text):
         self.notes_box.config(state="normal")
@@ -105,14 +110,14 @@ class LatitudeUpdater(tk.Tk):
 
     def fetch_feed(self):
         try:
-            with urllib.request.urlopen(UPDATE_FEED_URL, timeout=4) as resp:
+            with urllib.request.urlopen(UPDATE_FEED_URL, timeout=5) as resp:
                 return json.loads(resp.read().decode())
         except Exception:
             return FALLBACK_UPDATES
 
     def check_updates(self):
-        self.current_ver = get_current_version()
-        self.ver_label.config(text=f"Installed Version: v{self.current_ver}")
+        self.current_ver, self.current_code = get_release_info()
+        self.ver_label.config(text=f"Installed: v{self.current_ver} ({self.current_code})")
         updates = self.fetch_feed()
 
         newer = [u for u in updates if version_tuple(u["version"]) > version_tuple(self.current_ver)]
@@ -128,41 +133,63 @@ class LatitudeUpdater(tk.Tk):
         else:
             self.pending_update = None
             self.status_label.config(text="Latitude OS is up to date!", fg="#94a3b8")
-            self.set_notes("You are running the latest version of Latitude OS.")
+            self.set_notes("You are running the latest Latitude OS release.\nYou can still click 'Install Security Patches' to pull Debian security updates.")
             self.install_btn.config(state="disabled")
 
     def start_install(self):
         if not self.pending_update:
             return
-        self.install_btn.config(state="disabled")
-        self.status_label.config(text="Installing update...", fg="#facc15")
-        self.progress.start(12)
+        self.toggle_busy(True, "Installing Latitude OS rollout...")
         threading.Thread(target=self.run_install, daemon=True).start()
+
+    def start_security_upgrade(self):
+        self.toggle_busy(True, "Applying Debian security patches...")
+        threading.Thread(target=self.run_security_upgrade, daemon=True).start()
+
+    def toggle_busy(self, busy, msg=""):
+        state = "disabled" if busy else "normal"
+        self.install_btn.config(state=state)
+        self.sec_btn.config(state=state)
+        if busy:
+            self.status_label.config(text=msg, fg="#facc15")
+            self.progress.start(12)
+        else:
+            self.progress.stop()
 
     def run_install(self):
         update = self.pending_update
-        pkgs = update.get("packages", [])
+        pkgs = sanitize_packages(update.get("packages", []))
+        ver = re.sub(r"[^0-9.]", "", update["version"])
+        code = re.sub(r"[^A-Za-z0-9_-]", "", update["codename"])
         try:
-            if pkgs:
-                cmd = [
-                    "pkexec", "bash", "-c",
-                    f"apt-get update && apt-get install -y {' '.join(pkgs)} && "
-                    f"printf 'VERSION={update['version']}\\nCODENAME={update['codename']}\\n' > {RELEASE_FILE}"
-                ]
-                subprocess.run(cmd, check=True)
-            self.after(0, self.finish_install, True, "")
+            install_part = f"apt-get install -y {' '.join(pkgs)} && " if pkgs else ""
+            cmd = [
+                "pkexec", "bash", "-c",
+                f"apt-get update && {install_part}"
+                f"printf 'VERSION={ver}\\nCODENAME={code}\\n' > {RELEASE_FILE}"
+            ]
+            subprocess.run(cmd, check=True)
+            self.after(0, self.finish_task, True, f"Latitude OS updated to v{ver} ({code})!")
         except Exception as e:
-            self.after(0, self.finish_install, False, str(e))
+            self.after(0, self.finish_task, False, str(e))
 
-    def finish_install(self, success, err):
-        self.progress.stop()
+    def run_security_upgrade(self):
+        try:
+            cmd = ["pkexec", "bash", "-c", "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y"]
+            subprocess.run(cmd, check=True)
+            self.after(0, self.finish_task, True, "All system security patches have been installed.")
+        except Exception as e:
+            self.after(0, self.finish_task, False, str(e))
+
+    def finish_task(self, success, msg):
+        self.toggle_busy(False)
         if success:
-            messagebox.showinfo("Update Complete", f"Latitude OS updated to v{self.pending_update['version']}!")
+            messagebox.showinfo("Update Complete", msg)
             self.check_updates()
         else:
             self.status_label.config(text="Update failed", fg="#f87171")
-            messagebox.showerror("Update Error", f"Could not install update:\n{err}")
-            self.install_btn.config(state="normal")
+            messagebox.showerror("Update Error", f"Could not complete update:\n{msg}")
+            self.check_updates()
 
 
 if __name__ == "__main__":
