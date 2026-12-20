@@ -7,23 +7,21 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import urllib.request
 
-# Point this to a hosted updates.json (e.g., GitHub Pages or raw GitHub URL)
-UPDATE_FEED_URL = "https://raw.githubusercontent.com/YOUR_USERNAME/latitude-os/main/updates.json"
+UPDATE_FEED_URL = "https://raw.githubusercontent.com/bibitato922-wq/latitude-OS/main/updates.json"
 RELEASE_FILE = "/etc/latitude-release"
 
-# Fallback feed so you can test rollouts immediately even offline
 FALLBACK_UPDATES = [
     {
         "version": "1.1.0",
         "codename": "Aurora",
-        "notes": "• Added system monitor (htop) and terminal tools\n• Improved desktop responsiveness\n• Security patches",
-        "packages": ["htop", "neofetch"]
+        "notes": "• Added GIMP image editor and Audacity audio editor\n• Improved desktop responsiveness\n• Security patches",
+        "packages": ["gimp", "audacity"]
     },
     {
         "version": "1.2.0",
         "codename": "Stratos",
-        "notes": "• Added media player (VLC) and code editor (Geany)\n• Updated system libraries",
-        "packages": ["vlc", "geany"]
+        "notes": "• Added LibreOffice suite and OBS Studio\n• Updated system libraries",
+        "packages": ["libreoffice", "obs-studio"]
     }
 ]
 
@@ -146,9 +144,11 @@ class LatitudeUpdater(tk.Tk):
         pkgs = update.get("packages", [])
         try:
             if pkgs:
-                cmd = ["pkexec", "bash", "-c",
-                       f"apt-get update && apt-get install -y {' '.join(pkgs)} && "
-                       f"printf 'VERSION={update['version']}\nCODENAME={update['codename']}\n' > {RELEASE_FILE}"]
+                cmd = [
+                    "pkexec", "bash", "-c",
+                    f"apt-get update && apt-get install -y {' '.join(pkgs)} && "
+                    f"printf 'VERSION={update['version']}\\nCODENAME={update['codename']}\\n' > {RELEASE_FILE}"
+                ]
                 subprocess.run(cmd, check=True)
             self.after(0, self.finish_install, True, "")
         except Exception as e:
