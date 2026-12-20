@@ -17,10 +17,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install live-build dependencies
+      - name: Install live-build and image tools
         run: |
           apt-get update
-          apt-get install -y live-build debootstrap xorriso squashfs-tools
+          apt-get install -y live-build debootstrap xorriso squashfs-tools librsvg2-bin imagemagick
 
       - name: Configure and build Latitude OS ISO
         run: |
@@ -36,28 +36,59 @@ jobs:
             --iso-volume "LATITUDE_OS" \
             --bootappend-live "boot=live components quiet splash hostname=latitude"
 
+          # 1. Full GUI + Boot Splash + Built-in Tools
           mkdir -p config/package-lists
           cat << 'EOF' > config/package-lists/latitude.list.chroot
+          xorg
+          dbus-x11
           xfce4
           xfce4-goodies
           lightdm
+          lightdm-gtk-greeter
+          plymouth
+          plymouth-themes
+          policykit-1-gnome
           network-manager-gnome
+          arc-theme
+          papirus-icon-theme
+          plank
           firefox-esr
-          python3
-          python3-tk
+          vlc
+          geany
+          gparted
+          synaptic
+          htop
+          neofetch
+          gnome-calculator
+          mousepad
+          p7zip-full
+          unzip
+          zip
+          net-tools
+          wget
           curl
           git
+          python3
+          python3-tk
+          sudo
           EOF
 
+          # 2. Directories for branding, Updater, theme, and Plymouth boot screen
           mkdir -p config/includes.chroot/etc
           mkdir -p config/includes.chroot/usr/local/bin
           mkdir -p config/includes.chroot/usr/share/applications
+          mkdir -p config/includes.chroot/usr/share/backgrounds/latitude
+          mkdir -p config/includes.chroot/usr/share/plymouth/themes/latitude-husky
+          mkdir -p config/includes.chroot/etc/xdg/autostart
+          mkdir -p config/includes.chroot/etc/skel/Desktop
+          mkdir -p config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml
 
           cat << 'EOF' > config/includes.chroot/etc/latitude-release
           VERSION=1.0.0
           CODENAME=Horizon
           EOF
 
+          # 3. Latitude Updater app & Desktop shortcut
           cp ../latitude-updater.py config/includes.chroot/usr/local/bin/latitude-updater
           chmod +x config/includes.chroot/usr/local/bin/latitude-updater
 
@@ -71,6 +102,148 @@ jobs:
           Type=Application
           Categories=System;Settings;
           EOF
+
+          cp config/includes.chroot/usr/share/applications/latitude-updater.desktop \
+             config/includes.chroot/etc/skel/Desktop/latitude-updater.desktop
+          chmod +x config/includes.chroot/etc/skel/Desktop/latitude-updater.desktop
+
+          # 4. Auto-start Plank bottom dock
+          cat << 'EOF' > config/includes.chroot/etc/xdg/autostart/plank.desktop
+          [Desktop Entry]
+          Type=Application
+          Name=Plank
+          Exec=plank
+          OnlyShowIn=XFCE;
+          EOF
+
+          # 5. Siberian Husky Plymouth Boot Screen
+          if [ -f "../husky.png" ]; then
+            convert ../husky.png -resize 420x420 config/includes.chroot/usr/share/plymouth/themes/latitude-husky/husky.png
+          else
+            cat << 'EOF' > husky-boot.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480">
+            <circle cx="240" cy="200" r="155" fill="#0f172a" stroke="#38bdf8" stroke-width="5"/>
+            <polygon points="155,155 170,70 215,125" fill="#cbd5e1"/>
+            <polygon points="168,142 177,92 204,128" fill="#475569"/>
+            <polygon points="325,155 310,70 265,125" fill="#cbd5e1"/>
+            <polygon points="312,142 303,92 276,128" fill="#475569"/>
+            <polygon points="145,175 180,120 240,115 300,120 335,175 315,245 240,295 165,245" fill="#334155"/>
+            <polygon points="165,190 205,155 240,185 275,155 315,190 302,245 240,290 178,245" fill="#f8fafc"/>
+            <polygon points="240,120 228,175 240,188 252,175" fill="#f8fafc"/>
+            <polygon points="190,192 218,198 205,208" fill="#38bdf8"/>
+            <polygon points="290,192 262,198 275,208" fill="#38bdf8"/>
+            <circle cx="205" cy="200" r="3" fill="#0f172a"/>
+            <circle cx="275" cy="200" r="3" fill="#0f172a"/>
+            <polygon points="228,245 252,245 240,260" fill="#0f172a"/>
+            <path d="M240,260 L240,270 M228,272 Q240,278 252,272" stroke="#334155" stroke-width="3" fill="none"/>
+            <text x="240" y="405" text-anchor="middle" fill="#f8fafc" font-family="Sans" font-size="34" font-weight="bold" letter-spacing="8">LATITUDE OS</text>
+            <text x="240" y="438" text-anchor="middle" fill="#38bdf8" font-family="Sans" font-size="16" letter-spacing="4">STARTING SYSTEM...</text>
+          </svg>
+          EOF
+            rsvg-convert -w 480 -h 480 husky-boot.svg -o config/includes.chroot/usr/share/plymouth/themes/latitude-husky/husky.png
+          fi
+
+          cat << 'EOF' > config/includes.chroot/usr/share/plymouth/themes/latitude-husky/latitude-husky.plymouth
+          [Plymouth Theme]
+          Name=Latitude Husky
+          Description=Latitude OS Siberian Husky Boot Screen
+          ModuleName=script
+
+          [script]
+          ImageDir=/usr/share/plymouth/themes/latitude-husky
+          ScriptFile=/usr/share/plymouth/themes/latitude-husky/latitude-husky.script
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/usr/share/plymouth/themes/latitude-husky/latitude-husky.script
+          Window.SetBackgroundTopColor(0.04, 0.07, 0.13);
+          Window.SetBackgroundBottomColor(0.09, 0.15, 0.33);
+
+          husky_image = Image("husky.png");
+          husky_sprite = Sprite(husky_image);
+          husky_sprite.SetX(Window.GetWidth() / 2 - husky_image.GetWidth() / 2);
+          husky_sprite.SetY(Window.GetHeight() / 2 - husky_image.GetHeight() / 2);
+
+          progress = 0;
+          fun refresh_callback() {
+              progress++;
+              opacity = 0.65 + 0.35 * Math.Sin(progress / 18.0);
+              husky_sprite.SetOpacity(opacity);
+          }
+          Plymouth.SetRefreshFunction(refresh_callback);
+          EOF
+
+          # 6. Custom Latitude OS Desktop Wallpaper
+          cat << 'EOF' > config/includes.chroot/usr/share/backgrounds/latitude/wallpaper.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+            <defs>
+              <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#0b1120"/>
+                <stop offset="50%" stop-color="#172554"/>
+                <stop offset="100%" stop-color="#0f172a"/>
+              </linearGradient>
+              <radialGradient id="glow" cx="50%" cy="45%" r="45%">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
+                <stop offset="100%" stop-color="#0b1120" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect width="1920" height="1080" fill="url(#bg)"/>
+            <rect width="1920" height="1080" fill="url(#glow)"/>
+            <circle cx="960" cy="480" r="140" fill="none" stroke="#38bdf8" stroke-width="3" opacity="0.5"/>
+            <line x1="760" y1="480" x2="1160" y2="480" stroke="#38bdf8" stroke-width="2" opacity="0.4"/>
+            <text x="960" y="690" text-anchor="middle" fill="#e2e8f0" font-family="Sans" font-size="44" font-weight="bold" letter-spacing="14" opacity="0.85">LATITUDE OS</text>
+          </svg>
+          EOF
+
+          # 7. Pre-configure XFCE dark theme, icons, and wallpaper
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xsettings" version="1.0">
+            <property name="Net" type="empty">
+              <property name="ThemeName" type="string" value="Arc-Dark"/>
+              <property name="IconThemeName" type="string" value="Papirus-Dark"/>
+            </property>
+          </channel>
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfwm4" version="1.0">
+            <property name="general" type="empty">
+              <property name="theme" type="string" value="Arc-Dark"/>
+            </property>
+          </channel>
+          EOF
+
+          cat << 'EOF' > config/includes.chroot/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-desktop" version="1.0">
+            <property name="backdrop" type="empty">
+              <property name="screen0" type="empty">
+                <property name="monitor0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/latitude/wallpaper.svg"/>
+                  </property>
+                </property>
+                <property name="monitorVirtual-1" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/latitude/wallpaper.svg"/>
+                  </property>
+                </property>
+              </property>
+            </property>
+          </channel>
+          EOF
+
+          # 8. Enable graphical boot and activate the Siberian Husky Plymouth theme
+          mkdir -p config/hooks/live
+          cat << 'EOF' > config/hooks/live/0100-enable-gui-and-splash.hook.chroot
+          #!/bin/sh
+          set -e
+          systemctl enable lightdm || true
+          systemctl set-default graphical.target || true
+          plymouth-set-default-theme -R latitude-husky || true
+          EOF
+          chmod +x config/hooks/live/0100-enable-gui-and-splash.hook.chroot
 
           lb build
           mv live-image-amd64.hybrid.iso ../latitude-os.iso
